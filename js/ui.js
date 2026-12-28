@@ -3,7 +3,7 @@ import { Som } from './som.js';
 import { medida, vigiar } from './medida.js';
 import { Jornada } from './jornada.js';
 import { trecho, ameno, entra, sai } from './texto.js';
-import { gota as aGota, BATE, FIM, MIOLO } from './cena/saida.js';
+import * as S from './cena/saida.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const raiz = document.documentElement;
@@ -24,7 +24,7 @@ const comMouse = (e) => e.pointerType === 'mouse';
 
 let cena = null;            // só existe depois de compilada
 let fase = 'carregando';    // carregando | viva | fixa (sem a cena: só o contato, parado)
-let ida = null;             // a caminho do WhatsApp: { s, rumo, foi, relogio, desde, antes }
+let ida = null;             // a caminho do WhatsApp: { s, r, de, foi, relogio, desde, antes }
 let teclado = false;        // último comando veio do teclado?
 let emCasa = false;         // parada no contato
 
@@ -110,13 +110,12 @@ function pintar(t) {
   const dito = u > .9 && u < 1.015 ? 'sim' : 'nao';            // o texto do botão sai antes de o botão encolher
   if (!ida && botao.dataset.dito !== dito) botao.dataset.dito = dito;
   avisarFaixa(u > entrada - .04 && u < saida + .12 ? lugares.nome : null, 0);
-  pintarBotao(u);
+  if (!ida) pintarBotao(u);      // a caminho do WhatsApp, quem cuida dele é quadroDaIda
 }
 
 /* o botão é água: a gota bate, espalha-se para os lados, ondula e assenta. Na saída, a água
    volta ao meio e se fecha numa gota de 14 px, esticada para baixo, que a cena solta e deixa cair */
 function pintarBotao(u) {
-  if (ida) return;            // o botão está a caminho do WhatsApp
   const [g0, g1] = ATO.gota, x = trecho(u, g0, 1), y = trecho(u, 1.02, g1);
   let ab, dx, dy, some = 0, pende = 0;
   if (u <= 1) {
@@ -209,7 +208,7 @@ function ancorar() {
 }
 
 /* ---------- botão: a brasa que se abre */
-const acesa = $('.acesa'), fio = $('.fio'), verde = $('.verde'), quente = $('.quente'), anelLuz = $('.anel-luz i'), brasa = $('.brasa');
+const disco = $('.disco'), acesa = $('.acesa'), fio = $('.fio'), quente = $('.quente'), anelLuz = $('.anel-luz i'), brasa = $('.brasa');
 const FIO = 2;
 const circulo = (r, x, y) => `circle(${Math.max(0, r).toFixed(1)}px at ${x.toFixed(1)}px ${y.toFixed(1)}px)`;
 
@@ -625,46 +624,66 @@ function irAoWhatsApp() {
   if (aba) aba.opener = null; else location.href = botao.href;
   ida.relogio = setTimeout(voltarDaIda, 6000);      // nada abriu: o botão volta sozinho
 }
+/* A gota com o símbolo é uma peça só, desenhada uma vez no tamanho em que vai pousar na flor: dali em diante o navegador só a
+   move e a escala. Nada de recorte ou cor animados dentro dela, que o Safari pinta pela metade. */
+const nave = document.createElement('span');
+nave.className = 'nave'; nave.setAttribute('aria-hidden', 'true'); nave.append($('.zap').cloneNode(true));
+document.body.append(nave);
+
 function partir() {
-  ida = { s: 0, rumo: 1, foi: 0, desde: performance.now(), antes: performance.now(), relogio: setTimeout(irAoWhatsApp, SAIR * 1000) };
+  const agora = performance.now(), pousa = S.pouso(medida.L, medida.A);
+  ida = { s: 0, r: 0, de: null, foi: 0, desde: agora, antes: agora, d: Math.round(pousa.R * S.MIOLO * 2), relogio: setTimeout(irAoWhatsApp, SAIR * 1000) };
+  nave.style.width = nave.style.height = `${ida.d}px`; nave.style.fontSize = `${ida.d / 100}px`; nave.style.visibility = 'visible';
   clearTimeout(recuo); pararPassagem(); verRolar(false);
   if (jornada.andando) jornada.irPara(1);
   porCima = comFoco = false; apagar(D.x, D.y);
   Object.assign(alvo, { tx: 0, ty: 0, rx: 0, ry: 0, bx: 0, by: 0, nx: 0, ny: 0 }); mover();
-  som.partida?.(BATE);
+  som.partida?.(S.BATE);
   requestAnimationFrame(quadroDaIda);
 }
 function voltarDaIda() {
-  if (!ida || ida.rumo < 0) return;
+  if (!ida || ida.de || ida.s < S.BATE) return;
   clearTimeout(ida.relogio);
-  ida.rumo = -1.35; ida.s = Math.min(ida.s, FIM);
+  ida.de = S.ida(ida.s); ida.r = 0;
 }
 function quadroDaIda(agora) {
   if (!ida) return;
-  const antes = ida.s;
-  ida.s = Math.max(0, ida.s + limita((agora - ida.antes) / 1000, 0, .05) * ida.rumo); ida.antes = agora;
-  const s = ida.s, g = aGota(s), c = cena.partida(s);
-  if (antes < BATE && s >= BATE) vibra([18, 30, 10]);
-  secao.dataset.texto = s > .04 ? 'depois' : 'dentro';
-  botao.dataset.dito = s > .02 ? 'nao' : 'sim';
-  botao.toggleAttribute('data-indo', s > .06);
-  botao.style.setProperty('--a', g.a.toFixed(4));
-  botao.style.setProperty('--luz', g.luz.toFixed(3));
-  verde.style.clipPath = `circle(${(g.verde * 75).toFixed(1)}% at 50% 50%)`;
-  if (c && R) {
-    const x = (c.x - R.x - R.l / 2) * g.sobe, y = (c.y - R.y - R.a / 2) * g.sobe + g.desce * (1 - g.sobe), e = mistura(1, c.R * MIOLO * 2 / D.d, g.cresce);
-    agua.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${(e * g.sx).toFixed(4)},${(e * g.sy).toFixed(4)})`;
-  }
-  if (s <= 0 && ida.rumo < 0) {
-    ida = null; verde.style.clipPath = '';
+  const dt = limita((agora - ida.antes) / 1000, 0, .034), indo = !ida.de; ida.antes = agora;
+  const era = indo ? ida.s : ida.r, t = era + dt; if (indo) ida.s = t; else ida.r = t;
+  if (!indo && t >= S.VOLTA) {
+    cena.partida(S.volta(S.VOLTA, ida.de)); cena.partida(null);
+    ida = null; nave.style.visibility = 'hidden'; nave.style.opacity = 0;
     pintar(jornada.t);
     if (emCasa) agendarPassagem();
     return;
   }
+  const flor = indo ? S.ida(t) : S.volta(t, ida.de), g = indo ? S.gotaIda(t) : S.gotaVolta(t), c = cena.partida(flor);
+  const passou = (q) => era < q && t >= q;
+  if (indo) {
+    if (passou(S.BATE)) { cena.impacto(); vibra([18, 30, 10]); }
+    secao.dataset.texto = t > .03 ? 'depois' : 'dentro';
+    botao.dataset.dito = 'nao';
+    botao.style.setProperty('--a', g.a.toFixed(4)); botao.style.setProperty('--luz', (1 - trecho(t, 0, .25)).toFixed(3));
+    agua.style.opacity = g.botao; disco.style.opacity = 1 - g.alfa;
+  } else {
+    if (passou(S.CAI)) { gotejar(true); som.gota?.('entra', { forca: .7 }); }
+    disco.style.opacity = 1;
+    if (passou(S.CAI + .04)) secao.dataset.texto = 'dentro';
+    if (t > S.CAI + .34) botao.dataset.dito = 'sim';
+    pintarBotao(ATO.gota[0] + (1 - ATO.gota[0]) * trecho(t, S.CAI, S.VOLTA - .15));      // o mesmo desabrochar de quando a gota da flor cai aqui
+  }
+  if (c && R) {
+    // do disco do botão ao meio dele, e dali ao miolo da flor
+    const bx = R.x + mistura(D.x, R.l / 2, g.lado), by = R.y + R.a / 2, x = mistura(bx, c.x, g.sobe), y = mistura(by, c.y, g.sobe);
+    const d = g.tam < 1 ? mistura(D.d, R.a, g.tam) : mistura(R.a, c.R * S.MIOLO * 2, g.tam - 1), e = d / ida.d;
+    nave.style.transform = `translate3d(${(x - ida.d / 2).toFixed(2)}px,${(y - ida.d / 2).toFixed(2)}px,0) scale(${(e * g.sx).toFixed(4)},${(e * g.sy).toFixed(4)})`;
+    nave.style.opacity = g.alfa.toFixed(3);
+    flor.x = x; flor.y = y;      // a luz verde sai da gota, e volta para ela
+  }
   requestAnimationFrame(quadroDaIda);
 }
 // de volta à página: um respiro, e tudo se desfaz até ser botão outra vez
-const voltou = () => { if (ida?.foi && !document.hidden) setTimeout(voltarDaIda, 450); };
+const voltou = () => { if (ida?.foi && !document.hidden) setTimeout(voltarDaIda, 500); };
 document.addEventListener('visibilitychange', voltou);
 addEventListener('pageshow', (e) => { if (e.persisted) voltou(); });
 // o símbolo no meio da flor também é botão: quem toca de novo não espera
@@ -890,5 +909,5 @@ function comecar(t) {
   pintar(t);
 }
 // também avisa ao script do <head> que a página assumiu o comando
-window.__ui = { jornada, medida, ATO, get fase() { return fase; }, get t() { return jornada.t; }, get s() { return ida?.s; }, voltarDaIda };
+window.__ui = { jornada, medida, ATO, get fase() { return fase; }, get t() { return jornada.t; }, get s() { return ida?.s; }, get r() { return ida?.r; }, voltarDaIda };
 carregar().then(() => setTimeout(prepararSom, 900));

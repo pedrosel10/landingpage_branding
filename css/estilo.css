@@ -169,15 +169,13 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
   background:radial-gradient(circle at 60% 66%,#FAE3CE 0,#F8D4BB 22%,#F0A488 50%,#E27A6B 76%,#C74F4C 100%);
   box-shadow:0 0 0 1px rgba(27,14,12,.24),0 3px 13px rgba(74,23,27,.55);
   transform:translateX(calc(var(--resta)*(var(--bl)/2 - var(--br) - var(--bd)/2)))}
-.verde{position:absolute;inset:0;background:radial-gradient(circle at 38% 24%,#8CF5B2 0,#3BDF79 26%,#25D366 52%,#119A47 100%);clip-path:circle(0 at 50% 50%)}
 .zap{opacity:var(--zap,1);transition:transform .52s var(--entra)}
 .aceso .zap{transform:rotate(-8deg) scale(1.06)}
-/* a caminho do WhatsApp: a água fica verde e o símbolo, branco */
-.recheio,.reflexo{transition:opacity .16s}
-.disco,.corpo{transition:color .16s,background-color .16s}
-[data-indo] :is(.recheio,.anel-luz){opacity:0}
-[data-indo] .corpo{background:linear-gradient(180deg,#0E4A2A,#062314)}
-[data-indo] .disco{color:#fff;box-shadow:0 2px 12px rgba(3,30,14,.6)}
+/* a caminho do WhatsApp: a gota com o símbolo. 1em = 1% do diâmetro; js/ui.js a dimensiona e move */
+.nave{position:fixed;z-index:3;left:0;top:0;display:grid;place-items:center;border-radius:50%;color:#fff;pointer-events:none;visibility:hidden;opacity:0;will-change:transform,opacity;
+  background:radial-gradient(circle at 38% 22%,#A6FAC5 0,#4BE587 20%,#25D366 46%,#0F9343 100%) content-box,linear-gradient(180deg,#125A34,#052012) border-box;padding:9em;
+  box-shadow:inset 0 0 0 1px rgba(190,255,214,.34),inset 0 0 7em rgba(1,20,9,.55),0 4em 18em rgba(1,24,11,.5)}
+.nave .zap{width:46em;height:46em;opacity:1;transition:none}
 
 .botao:focus-visible .capsula{outline:2px solid var(--creme);outline-offset:6px}
 
@@ -205,7 +203,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 [data-reduzido] .fio{display:none}
 [data-reduzido] .acesa{clip-path:none!important;opacity:0;transition:opacity .15s}
 [data-reduzido] .aceso .acesa{opacity:1}
-[data-reduzido] .verde{clip-path:none;opacity:0;transition:opacity .15s}
+
 [data-reduzido] .brasa i{animation:none}
 
 /* deitado não há lugar para o ícone de scroll abaixo do botão */
