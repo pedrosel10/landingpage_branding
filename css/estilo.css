@@ -65,6 +65,10 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 [data-texto=depois] :is(.nome,.linha){transform:translate3d(0,-20px,0)}
 [data-texto=dentro] :is(.nome,.linha){opacity:1;transition:opacity .7s ease-out,transform .95s cubic-bezier(.2,.75,.2,1)}
 [data-texto=dentro] .linha{transition-delay:.1s}
+/* o nome não sobe: cada letra acende quando a onda da gota chega nela (--d vem de js/ui.js) */
+[data-texto] .nome{opacity:1;transform:none;transition:none}
+[data-texto] .letra{opacity:0;transition:opacity .2s ease-out}
+[data-texto=dentro] .letra{opacity:1;transition:opacity .62s var(--d,0s) cubic-bezier(.3,.1,.3,1)}
 [data-dito=sim] .texto{transition:opacity .6s .12s ease-out}
 .medindo :is(.nome,.linha){transform:none!important;transition:none!important}
 

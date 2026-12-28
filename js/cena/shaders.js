@@ -42,6 +42,8 @@ uniform float uVel;      // pressa da jornada: as manchas esticam e a lente dobr
 uniform vec2 uCursor;    // -1..1
 uniform vec2 uAnc;       // px css, y para baixo
 uniform vec4 uPulso[4];  // x, y, raio, força
+uniform vec4 uFlorL;     // a flor como fonte de luz: centro e raio em px, e para onde aponta a pétala de cima
+uniform vec2 uFlorF;     // força da luz e o quanto a flor está aberta
 // x: queda longa, que desce até vinho e noite; y: núcleo pequeno e quente
 vec2 mancha(vec2 p, vec2 c, vec2 s){
   c.y=mod(c.y-uRola+.5,2.)-.5; s.y*=1.+.7*uVel; p=(p-c)/s; float d=dot(p,p); return vec2(exp(-pow(d,.80)*1.25),exp(-d*2.9)); }
@@ -79,6 +81,13 @@ void main(){
   for(int i=0;i<4;i++){
     float dd=distance(vec2(xl,px.y),uPulso[i].xy)-uPulso[i].z;
     h+=uPulso[i].w*.12*exp(-dd*dd/900.)*perfil*1.18;
+  }
+  // a luz que atravessa a flor cai no canelado: um clarão por trás dela e um facho largo por pétala. Gira, abre e fecha com ela
+  if(uFlorF.x>.001){
+    vec2 v=(vec2(xl,px.y)-uFlorL.xy)/uFlorL.z; float r=length(v), g=atan(v.x,-v.y)-uFlorL.w, abre=mix(.55,1.,uFlorF.y);
+    float facho=.5+.5*cos(8.*g+.5*sin(r*1.8-f*2.)); facho=mix(facho,.42,ret>1.?.72:.0)*smoothstep(.15,.95,r);      // na tela larga sobra fundo em volta: ali os fachos se fundem num clarão só
+    float vivo=.86+.14*sin(f*3.+g*2.);
+    h+=uFlorF.x*vivo*(exp(-pow(r/(1.05*abre),2.))*.55+facho*exp(-pow(r/((ret>1.?2.1:1.62)*abre),ret>1.?2.:3.))*.75)*mix(.30,1.18,perfil);
   }
   h*=1.-.15*uFoco;
   vec3 noite=lin(vec3(.0431,.0196,.0157));

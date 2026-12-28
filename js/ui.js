@@ -106,7 +106,7 @@ function pintar(t) {
   }
   // Os textos entram e saem inteiros, numa transição do navegador: a cena pode pesar que eles não engasgam
   const [entrada, saida] = ATO.texto, onde = u < entrada ? 'antes' : u > saida ? 'depois' : 'dentro';
-  if (!ida && secao.dataset.texto !== onde) secao.dataset.texto = onde;
+  if (!ida && secao.dataset.texto !== onde) mostrarTexto(onde);
   const dito = u > .9 && u < 1.015 ? 'sim' : 'nao';            // o texto do botão sai antes de o botão encolher
   if (!ida && botao.dataset.dito !== dito) botao.dataset.dito = dito;
   avisarFaixa(u > entrada - .04 && u < saida + .12 ? lugares.nome : null, 0);
@@ -142,6 +142,7 @@ function pintarBotao(u) {
 // o instante em que a gota toca (entra) ou se solta do botão (sai)
 const respingos = document.querySelectorAll('.respingo i');
 function gotejar(entrou) {
+  if (entrou && !reduzido) { const r = botao.getBoundingClientRect(); cena?.pulso(r.left + r.width / 2, r.top + r.height / 2, .55); }
   vibra(entrou ? 14 : 8);
   respingos.forEach((el, i) => {
     el.getAnimations().forEach((a) => a.cancel());
@@ -431,11 +432,23 @@ function passo(agora) {
   if (resto > .02) requestAnimationFrame(passo); else andando = false;
 }
 
+// A gota caiu no lugar do botão: a onda dela sobe pelo texto e acende o nome letra por letra, da mais perto à mais longe
+function mostrarTexto(onde) {
+  const chegou = onde === 'dentro' && secao.dataset.texto === 'antes';
+  if (chegou) {
+    if (!R || !centros.length) medir();
+    const x = R.x + R.l / 2, y = R.y + R.a / 2, longe = Math.max(345, ...centros.map((c) => Math.hypot(x - c.cx, y - c.cy) * 1.06));      // 345 px: até onde vai a onda da cena
+    for (const c of centros) c.el.style.setProperty('--d', `${(.95 * (1 - (1 - Math.hypot(x - c.cx, y - c.cy) / longe) ** .28)).toFixed(3)}s`);
+    ondaNasLetras(x, y, longe);
+  }
+  secao.dataset.texto = onde;
+}
+
 // a onda do toque passa por cada letra, que acende e balança quando ela chega
-function ondaNasLetras(x, y) {
-  if (!emCasa || reduzido) return;
+function ondaNasLetras(x, y, alcanca = 345) {
+  if (reduzido) return;
   for (const c of centros) {
-    const d = Math.hypot(x - c.cx, y - c.cy), r = d / 345;
+    const d = Math.hypot(x - c.cx, y - c.cy), r = d / alcanca;
     if (r >= .97) continue;
     const forca = 1 - r * .55, op = { duration: 760, delay: 950 * (1 - (1 - r) ** .28), easing: 'ease-out' };
     c.luz.animate([{ opacity: 0 }, { opacity: forca, offset: .16 }, { opacity: 0 }], op);
@@ -560,7 +573,7 @@ atalho.addEventListener('click', (e) => {
 function aoToque(x, y, i) {
   if (i >= 0) { som.petala?.(i); vibra(10); }
   else { som.onda?.(x / medida.L, y / medida.A); vibra(6); }
-  ondaNasLetras(x, y);
+  if (emCasa) ondaNasLetras(x, y);
 }
 function aoPetala(i) { som.petala?.(i); vibra(8); }
 function aoCompletar() { som.completar?.(); vibra([10, 50, 18]); }   // só um clarão: quem navega é o scroll
@@ -668,7 +681,7 @@ function quadroDaIda(agora) {
   } else {
     if (passou(S.CAI)) { gotejar(true); som.gota?.('entra', { forca: .7 }); }
     disco.style.opacity = 1;
-    if (passou(S.CAI + .04)) secao.dataset.texto = 'dentro';
+    if (passou(S.CAI + .04)) { secao.dataset.texto = 'antes'; mostrarTexto('dentro'); }
     if (t > S.CAI + .34) botao.dataset.dito = 'sim';
     pintarBotao(ATO.gota[0] + (1 - ATO.gota[0]) * trecho(t, S.CAI, S.VOLTA - .15));      // o mesmo desabrochar de quando a gota da flor cai aqui
   }

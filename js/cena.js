@@ -18,7 +18,7 @@ const RAZAO = 1.42;              // região do brilho difuso / região da flor
 const APAGADA = 0.34, APAGADA_CEL = 0.41, ACESA = 0.86;
 const ONDAS = 4;                 // pulsos ao mesmo tempo
 const FAGULHAS = 44;             // faíscas soltas pelo dedo e pelas pétalas
-const ORBITA_PONTA = 0.985, NADA = { x: 0, y: 0 }, ORBITA = 0.42;
+const ORBITA_PONTA = 0.985, NADA = { x: 0, y: 0 }, ORBITA = 0.42, LUZ_NO_FUNDO = 0.28;
 const MIOLO = 0.8;               // maior resolução do miolo quando ele é desenhado à parte
 const SEGURA = 0.22;             // dedo parado este tempo recolhe as pétalas
 
@@ -945,6 +945,8 @@ export class Cena {
     const c = this.cursor;
     gl.uniform2f(u.uCursor, this.reduzido ? 0 : (c.fx / this.W * 2 - 1) * c.forca - this.tilt.x * 1.6, this.reduzido ? 0 : (c.fy / this.H * 2 - 1) * c.forca - this.tilt.y * 1.2);
     gl.uniform1f(u.uRola, ((q0.rola % 2) + 2) % 2); gl.uniform1f(u.uVel, this.reduzido ? 0 : Math.min(1, Math.abs(this.v) * 0.7));
+    const m = this._matriz(q0); gl.uniform4f(u.uFlorL, q0.cx, q0.cy, q0.R, Math.atan2(m[3], m[4]));
+    gl.uniform2f(u.uFlorF, P.enche * LUZ_NO_FUNDO, 1 - this.E.junta);
     gl.uniform2f(u.uAnc, this.W / 2, a.y); gl.uniform4fv(u.uPulso, this.uni.pulsoB);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
