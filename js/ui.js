@@ -19,6 +19,8 @@ const guarda = {
 const secao = $('#contato'), nome = $('#nome'), botao = $('#botao'), agua = $('.agua'), capsula = $('.capsula'), linha = $('.linha');
 const atalho = $('#atalho'), rolar = $('#rolar'), botaoSom = $('#som'), tela = $('#cena');
 const som = new Som();
+// já esteve aqui em outro momento? A primeira chegada ao contato o cumprimenta, uma vez por visita
+let reencontro = (() => { const antes = +guarda.ler('localStorage', 'veio'); guarda.por('localStorage', 'veio', Date.now()); return antes > 0 && Date.now() - antes > 36e5; })();
 const vibra = (v) => { if (!reduzido) navigator.vibrate?.(v); };   // iPhone não tem: é sempre um extra
 const comMouse = (e) => e.pointerType === 'mouse';
 
@@ -78,7 +80,7 @@ function aoAssentar(t) {
   som.fase?.(onde);
   raiz.dataset.tela = onde;
   emCasa = onde === 'contato';
-  if (emCasa) { medir(); agendarPassagem(); }
+  if (emCasa) { medir(); agendarPassagem(); porLink(); }      // a página pode ter ficado aberta da manhã até a noite
   else if (teclado && document.activeElement === botao) botao.blur();
   esperarOcio(assentos++ ? 4000 : 1200);
 }
@@ -290,12 +292,14 @@ botao.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   botao.classList.add('pressionado');
   som.pressionar?.();
+  prender(e);
   if (!comMouse(e)) apertar(e);
 });
 for (const tipo of ['pointerup', 'pointercancel']) addEventListener(tipo, () => botao.classList.remove('pressionado'));
 
 // Dedo: a brasa nasce sob ele e o acompanha; soltar em cima completa a luz, sair desiste
 const FOLGA = 14;
+const SEGURAR = 900;         // ms com o botão preso até oferecer o número. Bem mais que um toque demorado
 let toque = null, cliqueEm = -1e4, recuo = 0;
 
 function apertar(e) {
@@ -320,6 +324,42 @@ botao.addEventListener('pointermove', (e) => {
   mover();
 }, { passive: true });
 
+/* Segurar o botão copia o número: é a saída de quem não tem o WhatsApp neste aparelho. A cópia acontece ao soltar,
+   porque o iPhone só a aceita dentro do gesto. */
+let preso = null;            // { id, x, y, relogio, valeu }
+function prender(e) {
+  largar();
+  if (ida || !configurado || !emCasa) return;
+  preso = { id: e.pointerId, x: e.clientX, y: e.clientY, valeu: false, relogio: setTimeout(() => {
+    if (!emCasa) return largar();
+    preso.valeu = true;
+    const [x, y] = [limita(preso.x - R.x, 0, R.l), limita(preso.y - R.y, 0, R.a)];
+    if (aceso) abrir(lerCirculo(), { r: alcance(x, y), x, y }, 420);      // a luz acaba de encher: valeu
+    vibra(18);
+    avisar('Solte para copiar o número', 12000);
+  }, SEGURAR) };
+}
+function largar() { if (preso) { clearTimeout(preso.relogio); if (preso.valeu) avisar(''); preso = null; } }
+addEventListener('pointermove', (e) => { if (preso && e.pointerId === preso.id && !preso.valeu && Math.hypot(e.clientX - preso.x, e.clientY - preso.y) > 12) largar(); }, { passive: true });
+addEventListener('pointercancel', largar);
+addEventListener('pointerup', (e) => {
+  if (!preso || e.pointerId !== preso.id) return;
+  const p = preso, dentro = e.clientX > R.x - FOLGA && e.clientX < R.x + R.l + FOLGA && e.clientY > R.y - FOLGA && e.clientY < R.y + R.a + FOLGA;
+  if (!p.valeu || !dentro) return largar();
+  setTimeout(() => { if (preso === p) preso = null; }, 80);      // o clique ainda vem e precisa saber que era para copiar
+  copiarNumero();
+});
+// no Android, segurar um link abre o menu dele e cancela o gesto
+botao.addEventListener('contextmenu', (e) => { if (preso && toque) e.preventDefault(); });
+
+async function copiarNumero() {
+  const visto = numero.replace(/^55(\d\d)(\d{4,5})(\d{4})$/, '($1) $2-$3');
+  let copiou = false;
+  try { await navigator.clipboard.writeText(`+${numero}`); copiou = true; } catch { /* sem permissão: o número fica à vista */ }
+  som.petala?.(copiou ? 5 : 1); vibra([8, 40, 8]);
+  avisar(copiou ? `${visto} copiado` : visto, copiou ? 5000 : 12000);
+}
+
 function desistir(e) {
   toque.saiu = true;
   porCima = false;
@@ -342,8 +382,9 @@ botao.addEventListener('pointerup', (e) => {
     abrir(lerCirculo(), { r: alcance(x, y), x, y }, 220);
     recuo = setTimeout(() => { porCima = false; apagar(x, y); }, 900);
     // o navegador desiste do clique quando o dedo escorrega; a pessoa não
-    if (t.longe > 10 && t.longe <= 32 && !ida) return void botao.click();      // já, dentro do gesto: o iPhone só abre o aplicativo assim
-    if (t.longe <= 10) setTimeout(() => { if (cliqueEm < t.t) botao.click(); }, 50);
+    if (preso?.valeu) { /* copiou: não abre */ }
+    else if (t.longe > 10 && t.longe <= 32 && !ida) return void botao.click();      // já, dentro do gesto: o iPhone só abre o aplicativo assim
+    else if (t.longe <= 10) setTimeout(() => { if (cliqueEm < t.t) botao.click(); }, 50);
   }
   setTimeout(() => { if (toque === t) toque = null; }, 80);   // o clique ainda vem depois e precisa saber se saiu
 });
@@ -440,6 +481,7 @@ function mostrarTexto(onde) {
     const x = R.x + R.l / 2, y = R.y + R.a / 2, longe = Math.max(345, ...centros.map((c) => Math.hypot(x - c.cx, y - c.cy) * 1.06));      // 345 px: até onde vai a onda da cena
     for (const c of centros) c.el.style.setProperty('--d', `${(.95 * (1 - (1 - Math.hypot(x - c.cx, y - c.cy) / longe) ** .28)).toFixed(3)}s`);
     ondaNasLetras(x, y, longe);
+    if (reencontro && !ida) { reencontro = false; avisar(DE_NOVO, 4200); }
   }
   secao.dataset.texto = onde;
 }
@@ -571,9 +613,36 @@ atalho.addEventListener('click', (e) => {
 
 // a cena faz a onda e acende a pétala tocada; aqui, a nota, a vibração e as letras
 function aoToque(x, y, i) {
-  if (i >= 0) { som.petala?.(i); vibra(10); }
+  if (i >= 0) { som.petala?.(i); vibra(10); if (!emCasa && cena?.numeros.ir(i, x, y) === false) buscarObras(); }
   else { som.onda?.(x / medida.L, y / medida.A); vibra(6); }
   if (emCasa) ondaNasLetras(x, y);
+}
+/* ---------- o fundo de números: cada pétala forma uma pintura */
+// as pinturas chegam com a página já viva, todas pedidas juntas e sem pressa; a conta de cada desenho espera a tela parar
+const folga = () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(r, { timeout: 600 }) : setTimeout(r, 60)));
+const baixar = (url) => new Promise((ok) => {
+  const img = new Image(); img.fetchPriority = 'low';
+  img.onload = () => ok(img); img.onerror = () => { console.warn('pintura não veio:', url); ok(null); }; img.src = url;
+});
+let busca = 0, buscando = false, rebusca = 0;
+async function buscarObras() {
+  if (buscando || navigator.connection?.saveData || !cena?.numeros) return;
+  const n = cena.numeros, vez = ++busca, { obras } = n, fila = obras.map((_, i) => i).filter((i) => !n.mapas[i]);
+  // outra tela (girou ou mudou de tamanho): refaz as contas e, se for o caso, busca a outra lista
+  n.aoMudar = () => { busca++; buscando = false; clearTimeout(rebusca); rebusca = setTimeout(buscarObras, 400); };
+  buscando = true;
+  const vem = obras.map(({ url }, i) => (fila.includes(i) ? n.img[url] || baixar(url) : null));
+  while (fila.length) {
+    const [i] = fila.splice(Math.max(0, fila.indexOf(n.quer?.i)), 1), img = await vem[i];      // a que foi tocada passa na frente
+    try { await img?.decode(); } catch { continue; }
+    do await folga(); while (vez === busca && n.quer?.i !== i && (gesto || jornada.andando));
+    if (vez !== busca) return;
+    if (!img) continue;
+    n.porImagem(obras[i].url, img); await n.preparar(i, folga);
+    if (vez !== busca) return;
+    if (medida.toque) n.porImagem(obras[i].url, null);      // no celular a imagem aberta sai da memória: fica só o mapa
+  }
+  buscando = false;
 }
 function aoPetala(i) { som.petala?.(i); vibra(8); }
 function aoCompletar() { som.completar?.(); vibra([10, 50, 18]); }   // só um clarão: quem navega é o scroll
@@ -618,7 +687,9 @@ function esperarOcio(ms = 4000) {
 /* ---------- clique: o link abre sozinho, na hora. Aqui só se comemora */
 const numero = String(WHATSAPP).replace(/\D/g, '');
 const configurado = numero.length >= 10 && numero.length <= 15;
-if (configurado) botao.href = `https://wa.me/${numero}?text=${encodeURIComponent(MENSAGEM)}`;
+const saudacao = (h = new Date().getHours()) => (h >= 5 && h < 12 ? 'Bom dia' : h >= 12 && h < 18 ? 'Boa tarde' : 'Boa noite');
+const porLink = () => { if (configurado) botao.href = `https://wa.me/${numero}?text=${encodeURIComponent(MENSAGEM.replace('{oi}', saudacao()))}`; };
+if (configurado) porLink();
 else { botao.removeAttribute('href'); botao.tabIndex = 0; botao.setAttribute('role', 'link'); }
 // Navegador de dentro de aplicativo pode ignorar abas novas: lá o link troca de página, que sempre funciona
 if (/Instagram|FBAN|FBAV|FB_IAB|Barcelona|Line\/|musical_ly|BytedanceWebview|Snapchat|Pinterest|LinkedInApp|; wv\)/i.test(navigator.userAgent)) botao.removeAttribute('target');
@@ -629,12 +700,16 @@ if (/Instagram|FBAN|FBAV|FB_IAB|Barcelona|Line\/|musical_ly|BytedanceWebview|Sna
 const safari = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent);
 const SAIR = safari ? .88 : 1.4;
 
+const FORA = 5000;           // ms longe da página que já contam como conversa aberta
+const DE_VOLTA = 'Que bom te ver de volta', DE_NOVO = 'Que bom te ver de novo', NAO_ABRIU = 'Não abriu? Segure e copie o número';
+
 function irAoWhatsApp() {
   if (!ida) return;
   clearTimeout(ida.relogio);
   ida.foi = performance.now();
   const aqui = medida.toque || !botao.target, aba = aqui ? null : window.open(botao.href, '_blank');
   if (aba) aba.opener = null; else location.href = botao.href;
+  ida.aba = !!aba; ida.saiu = 0;
   ida.relogio = setTimeout(voltarDaIda, 6000);      // nada abriu: o botão volta sozinho
 }
 /* A gota com o símbolo é uma peça só, desenhada uma vez no tamanho em que vai pousar na flor: dali em diante o navegador só a
@@ -659,15 +734,22 @@ function voltarDaIda() {
   clearTimeout(ida.relogio);
   ida.de = S.ida(ida.s); ida.r = 0;
 }
+// ficou fora tempo de conversar, ou voltou logo porque nada abriu? Com a conversa em outra janela ao lado, silêncio.
+// Só se decide no fim da volta: o relógio de voltarDaIda pode vencer com a página ainda escondida
+function fraseDaVolta() {
+  const fora = ida.saiu ? (ida.voltou ?? Date.now()) - ida.saiu : 0;
+  return fora > FORA ? DE_VOLTA : ida.foi && (fora || !ida.aba) ? NAO_ABRIU : '';
+}
 function quadroDaIda(agora) {
   if (!ida) return;
   const dt = limita((agora - ida.antes) / 1000, 0, .034), indo = !ida.de; ida.antes = agora;
   const era = indo ? ida.s : ida.r, t = era + dt; if (indo) ida.s = t; else ida.r = t;
   if (!indo && t >= S.VOLTA) {
     cena.partida(S.volta(S.VOLTA, ida.de)); cena.partida(null);
+    const dizer = fraseDaVolta();
     ida = null; nave.style.visibility = 'hidden'; nave.style.opacity = 0;
     pintar(jornada.t);
-    if (emCasa) agendarPassagem();
+    if (emCasa) { agendarPassagem(); if (dizer) avisar(dizer, 6000); }
     return;
   }
   const flor = indo ? S.ida(t) : S.volta(t, ida.de), g = indo ? S.gotaIda(t) : S.gotaVolta(t), c = cena.partida(flor);
@@ -696,20 +778,27 @@ function quadroDaIda(agora) {
   requestAnimationFrame(quadroDaIda);
 }
 // de volta à página: um respiro, e tudo se desfaz até ser botão outra vez
-const voltou = () => { if (ida?.foi && !document.hidden) setTimeout(voltarDaIda, 500); };
+const voltou = () => {
+  if (!ida?.foi) return;
+  if (document.hidden) { ida.saiu ||= Date.now(); return; }      // Date.now: performance.now() para com o iPhone dormindo
+  ida.voltou = Date.now();
+  setTimeout(voltarDaIda, 500);
+};
 document.addEventListener('visibilitychange', voltou);
 addEventListener('pageshow', (e) => { if (e.persisted) voltou(); });
 // o símbolo no meio da flor também é botão: quem toca de novo não espera
 addEventListener('click', (e) => { if (ida && !botao.contains(e.target) && !botaoSom.contains(e.target) && performance.now() - (ida.foi || ida.desde) > 450) irAoWhatsApp(); });
 
 botao.addEventListener('click', (e) => {
-  if (toque?.saiu) return e.preventDefault();   // arrastou para fora: desistiu
+  if (toque?.saiu || preso?.valeu) return e.preventDefault();   // arrastou para fora: desistiu; segurou: copiou o número
   if (ida) { e.preventDefault(); if (performance.now() - (ida.foi || ida.desde) > 450) irAoWhatsApp(); return; }      // com pressa: vai já
   // o segundo clique de um duplo não abre outra aba
   if (e.timeStamp - cliqueEm < 600) return e.preventDefault();
   cliqueEm = e.timeStamp;
   if (!configurado) return avisar('Falta configurar o número do WhatsApp');
-  guarda.por('sessionStorage', 'foi', '1');     // se a página for trocada e recarregada na volta, abre no contato
+  // sem internet a troca de página daria num erro. Avisa uma vez; se a pessoa insistir, vai
+  if (navigator.onLine === false && !semRede) { semRede = true; e.preventDefault(); return avisar('Você está sem internet agora', 6000); }
+  guarda.por('sessionStorage', 'foi', Date.now());     // se a página for trocada e recarregada na volta, abre no contato
   if (!R) medir();
   som.clique?.();
   vibra(12);
@@ -719,15 +808,18 @@ botao.addEventListener('click', (e) => {
   partir();
 });
 
+let semRede = false;
+addEventListener('online', () => { if (semRede && emCasa && !ida) avisar('A internet voltou'); semRede = false; });
+
 let fimDoAviso = 0;
-function avisar(texto) {
+function avisar(texto, ms = 4000) {
   clearTimeout(fimDoAviso);
   linha.classList.toggle('avisando', !!texto);
   if (!texto) return;
   const aviso = $('#aviso');
   aviso.textContent = '';                       // repetir o clique repete o anúncio
   requestAnimationFrame(() => { aviso.textContent = texto; });
-  fimDoAviso = setTimeout(() => avisar(''), 4000);
+  fimDoAviso = setTimeout(() => avisar(''), ms);
 }
 
 /* ---------- som
@@ -897,7 +989,7 @@ async function carregar() {
   if (fase === 'fixa') return;
 
   // voltou do WhatsApp e a página foi recarregada: direto onde estava
-  const voltou = performance.getEntriesByType('navigation')[0]?.type === 'back_forward' && guarda.ler('sessionStorage', 'foi');
+  const voltou = performance.getEntriesByType('navigation')[0]?.type === 'back_forward' && +guarda.ler('sessionStorage', 'foi');
   guarda.por('sessionStorage', 'foi', null);
   const salto = parametros.get('fase') || (voltou ? 'contato' : null);
   await fontes;
@@ -908,7 +1000,9 @@ async function carregar() {
     cena.fase(salto, { duracao: 0 });
     tela.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500, easing: 'ease-out' });
     dissolverGota();
-    return comecar(salto === 'contato' ? 1 : 0);
+    comecar(salto === 'contato' ? 1 : 0);
+    if (voltou && salto === 'contato') avisar(Date.now() - voltou > FORA + 3000 ? DE_VOLTA : NAO_ABRIU, 6000);
+    return;
   }
   await cena.fase('flor');
   gota?.remove();
@@ -923,4 +1017,4 @@ function comecar(t) {
 }
 // também avisa ao script do <head> que a página assumiu o comando
 window.__ui = { jornada, medida, ATO, get som() { return som.estado; }, get fase() { return fase; }, get t() { return jornada.t; }, get s() { return ida?.s; }, get r() { return ida?.r; }, voltarDaIda };
-carregar().then(() => setTimeout(prepararSom, 900));
+carregar().then(() => { setTimeout(prepararSom, 900); setTimeout(buscarObras, 500); });

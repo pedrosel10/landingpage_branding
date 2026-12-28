@@ -1,5 +1,7 @@
 // Cena 3D da página de contato: a flor de vidro com brasa dentro.
 // WebGL2 puro. Física em passo fixo de 60 Hz, desenho interpolado.
+import { Numeros, CELULAS_FS, NUMEROS_FS } from './cena/numeros.js';
+import { CELULAR, COMPUTADOR, SEGREDO } from './obras.js';
 import * as S from './cena/shaders.js';
 import * as G from './cena/petala.js';
 import { enquadrar, leque, quadro, volta, calma, TOCA, SOLTA, RESPINGA, MOMENTOS } from './cena/jornada.js';
@@ -21,6 +23,10 @@ const FAGULHAS = 44;             // faíscas soltas pelo dedo e pelas pétalas
 const ORBITA_PONTA = 0.985, NADA = { x: 0, y: 0 }, ORBITA = 0.42, LUZ_NO_FUNDO = 0.28;
 const MIOLO = 0.8;               // maior resolução do miolo quando ele é desenhado à parte
 const SEGURA = 0.22;             // dedo parado este tempo recolhe as pétalas
+const FICA = 5;                  // s que a pintura exclusiva e a luz da flor duram depois de soltar
+const ESPERA = 2;                // s que um toque espera pela pintura que ainda não chegou
+const GUARDA = 5;                // s que uma pétala tocada fica acesa; tocar outra renova todas
+const CONVITE = 4;               // s de flor quieta até uma luz passar de pétala em pétala
 
 const lim = (x, a, b) => (x < a ? a : x > b ? b : x);
 const mix = (a, b, k) => a + (b - a) * k;
@@ -93,9 +99,10 @@ export class Cena {
     this.ocioso = 0;
     this.antes = null; this.agora = null;
     this.soma = 0; this.parado = 0; this.apaga = 0; this.acesas = 0; this.completou = false; this.ultimoP = -1;
-    this.pet = Array.from({ length: 8 }, () => ({ calor: APAGADA, faisca: 0, toque: 0 }));
+    this.pet = Array.from({ length: 8 }, () => ({ calor: APAGADA, faisca: 0, toque: 0, fica: 0 }));
+    this.jaTocou = false; this.sob = -1; this.proxSob = 0;      // já descobriu que as pétalas respondem? e a pétala sob o mouse
     this.alvoFoco = 0; this.vfoco = 0;
-    this.pulsos = []; this.fila = [];
+    this.pulsos = []; this.fila = []; this.numeros = new Numeros([CELULAR, COMPUTADOR]);
     this.gota = null;
     this.cursor = { x: 0, y: 0, fx: 0, fy: 0, forca: 0, alvo: 0 };
     this.arr = null;
@@ -149,10 +156,10 @@ export class Cena {
     // tudo isto acontece com o canvas escondido, enquanto a gota pinga: um trabalho por vez, com folga entre eles
     await this._compilar({
       abre: [ABRE_VS, ABRE_FS], gota: [S.GOTA_VS, S.GOTA_FS], flor: [G.PETALA_VS, G.PETALA_FS], borda: [G.PETALA_VS, G.BORDA_FS], fundo: [S.TELA_VS, S.FUNDO_FS], final: [S.TELA_VS, S.FINAL_FS],
-      claro: [S.TELA_VS, S.CLARO_FS], borra: [S.TELA_VS, S.BORRA_FS], poeira: [S.POEIRA_VS, S.POEIRA_FS],
+      claro: [S.TELA_VS, S.CLARO_FS], borra: [S.TELA_VS, S.BORRA_FS], poeira: [S.POEIRA_VS, S.POEIRA_FS], celulas: [S.TELA_VS, CELULAS_FS], numeros: [S.TELA_VS, NUMEROS_FS.replace('ATRAS', '.76')],
     });
     if (this.morta || this.perdido) return;
-    this._poeiraGpu(); this._cascoGpu();
+    this._poeiraGpu(); this._cascoGpu(); this.numeros.gpu(gl);
     await this._folga();
     if (this.morta || this.perdido) return;
     this._alocar();
@@ -202,7 +209,7 @@ export class Cena {
     const em = (t) => { const n = this.nasc = nascimento(t); this.P = { ...ALVOS.flor, volume: n.volume, pousa: n.pousa, fundo: 0 }; this.rolo = n.giro; this.antes = this.agora = null; };
     for (const passo of [
       () => this._desenharFundo(), () => this._desenharFlor(0.02), () => this._miolo(0.02), () => this._desenharFlor(0.02, 0.02), () => this._desenharBrilho(true), () => this._desenharFinal(),
-      () => { soma(); this._desenharPoeira(); this._desenharGota(o); gl.disable(gl.BLEND); },
+      () => { this._celulas(); this._alvo(null, this.canvas.width, this.canvas.height); soma(); this._desenharNumeros(0.01); if (this.graos.length) this._desenharPoeira(); this._desenharGota(o); gl.disable(gl.BLEND); },
       () => desenharAbertura(gl, this.prog_.abre, { W: this.W, H: this.HC, dpr: this.dpr, cx: 50, cy: 50, R: 40, D: 5, M: this.uni.M, grao: 0 }, 0.3),
       ...[0.6, 1.1, 1.3, 1.6].map((t) => () => { em(t); this._atualizarUniformes(1); this._desenharFundo(); this._desenharFlor(); this._desenharBrilho(true); this._desenharFinal(); }),
     ]) {
@@ -222,7 +229,7 @@ export class Cena {
     if (gl && !gl.isContextLost()) {
       for (const n in this.prog_) gl.deleteProgram(this.prog_[n].p);
       for (const n in this.tex) { gl.deleteTexture(this.tex[n].t); if (this.tex[n].f) gl.deleteFramebuffer(this.tex[n].f); }
-      gl.deleteFramebuffer(this.fboM); if (this.prof) gl.deleteRenderbuffer(this.prof.r); gl.deleteVertexArray(this.vazio);
+      this.numeros.soltar(); gl.deleteFramebuffer(this.fboM); if (this.prof) gl.deleteRenderbuffer(this.prof.r); gl.deleteVertexArray(this.vazio);
       if (this.vaoC) { gl.deleteVertexArray(this.vaoC); gl.deleteBuffer(this.bufC); }
       if (this.vaoP) { gl.deleteVertexArray(this.vaoP); gl.deleteBuffer(this.bufP); gl.deleteBuffer(this.bufZ); }
     }
@@ -339,7 +346,7 @@ export class Cena {
     let dx = (x - f.cx) / f.R, dy = (f.cy - y) / f.R, dz = -D;
     if (Math.hypot(dx, dy) > 1.3) return -1;
     const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
-    const e = this._eixos(f, m), meia = mix(G.FINO, G.GROSSO, this.P.volume);
+    const e = this._eixos(f, m), meia = f.meia;
     let menor = (this.toque ? 12 : 4) / f.R, perto = 99, qual = -1;
     for (let k = 0; k < 8; k++) {
       const j = k * 9, o = [e[j + 6] * D, e[j + 7] * D - (f.sep || 0), e[j + 8] * D], d = [0, 1, 2].map((l) => e[j + l] * dx + e[j + 3 + l] * dy + e[j + 6 + l] * dz);
@@ -354,11 +361,15 @@ export class Cena {
     }
     return qual;
   }
-  // clarão numa pétala, que apaga devagar. Não conta para abrir o contato
+  // clarão numa pétala, que segue acesa um tempo. Tocar as oito dá o mesmo clarão de girar a flor inteira
   tocarPetala(i) {
     const p = this.pet[i];
     if (!p) return;
     this._acordar(); p.toque = 1; if (!this.reduzido) p.faisca = 1;
+    this.jaTocou = true;
+    if (this.nome !== 'flor') return;
+    p.fica = 1;
+    this.pet.filter((q) => q.fica > 0).forEach((q, n) => { q.fica = GUARDA + n * 0.18; });      // apagam uma a uma
   }
 
   /* Tamanho da tela, em px: l largura, a altura de referência (enquadra tudo), aMax altura pintada, com a sobra de baixo.
@@ -376,7 +387,7 @@ export class Cena {
     t.ax = x; t.ay = y;
   }
 
-  _zerar() { this.soma = 0; this.acesas = 0; this.completou = false; this.festa = 0; this.parado = 0; this.wx = this.wy = 0; this.pend = 0; this._avisar(); }
+  _zerar(luz) { this.soma = 0; this.acesas = 0; this.completou = false; this.festa = 0; this.parado = 0; this.wx = this.wy = 0; this.pend = 0; if (!luz) this.pet.forEach((p) => { p.fica = 0; }); this._avisar(); }
 
   // r: o disco do botão. teto: onde começa o texto; a flor do contato fica inteira acima dele
   ancora(r, teto) {
@@ -457,7 +468,7 @@ export class Cena {
     this._girar(dt);
     this._contar(dt);
     this._ondas(dt);
-    this._calor(dt);
+    this._calor(dt); this._recolherPintura(dt); this.numeros.passo(dt); if (this.numeros.andando) this.ocioso = Math.min(this.ocioso, 3);
     const c = this.cursor, t = this.tilt;
     c.fx = chega(c.fx, c.x, 0.09, dt); c.fy = chega(c.fy, c.y, 0.09, dt);   // cerca de 180 ms até assentar
     c.forca = chega(c.forca, c.alvo, 0.25, dt);
@@ -497,9 +508,11 @@ export class Cena {
     const yaw = bal + this.desv + (red ? 0 : t.x * 12) + tb.y;
     const o = qMul(qMul(qGiro(incl, 0, 0), qGiro(0, yaw, 0)), qMul(this.Q, qGiro(0, 0, -this.rolo - E.rolo - (S ? S.rolo : 0) - 90 * Math.floor(this.t / 2))));   // rolo positivo = sentido horário
     const R = p.R * E.zoom * (n ? n.zoom : 1) * (1 - this.sopro - 0.0016 * Math.max(0, this.dobra)), cy = p.cy - E.fy * R;
+    // dobrar junta as bases: o vidro afina e cada pétala se afasta do eixo o bastante para a parede de dentro não entrar na vizinha
+    const fecha = lim(this.dobra + (S ? S.fecha : 0), -40, 72), meia = mix(G.FINO, G.GROSSO, P.volume * (1 - 0.5 * Math.min(1, Math.abs(fecha) / 54))), vao = meia * (Math.hypot(Math.tan(fecha * GRAU), 0.12) - 0.12) * 1.08;
     return {      // lado e rola não têm limite: assim a volta seguinte emenda sem desandar
       cx: p.cx + (red ? 0 : t.x * 7), cy: cy + (red ? 0 : t.y * 6), R, o,
-      D: 1 / mix(1 / this._dist(p.R), 1 / 2.45, E.perto), sep: E.sep + this.sepL + (S ? S.sep : 0), tt: this.t, casa: Math.round(this.rolo / 45), onda: this.onda, fecha: lim(this.dobra + (S ? S.fecha : 0), -40, 72), rola: this.t,
+      D: 1 / mix(1 / this._dist(p.R), 1 / 2.45, E.perto), sep: Math.max(E.sep + (S ? S.sep : 0), vao) + this.sepL, meia, tt: this.t, casa: Math.round(this.rolo / 45), onda: this.onda, fecha, rola: this.t,
     };
   }
   _ampBal() { return mix(18, 8, this.P.k); }
@@ -645,16 +658,6 @@ export class Cena {
     return r;
   }
 
-  // quanto a pétala mais baixa foge da vertical, em graus de rolo (até 22,5)
-  _desalinho(Q) {
-    const m = this._matriz({ o: qMul(Q, qGiro(0, 0, -this.rolo)) });
-    let v = 9, r = 0;
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4, x = m[0] * Math.sin(a) + m[3] * Math.cos(a), y = m[1] * Math.sin(a) + m[4] * Math.cos(a);
-      if (y < v) { v = y; r = Math.atan2(-x, -y) / GRAU; }
-    }
-    return r * (m[8] < 0 ? -1 : 1);
-  }
   // mola que põe a flor de frente (tanto faz a face: ela é igual dos dois lados)
   _aprumar(w, amort, dt) {
     const f = qFrente(this.Q), s = f[2] < 0 ? -1 : 1, seno = Math.hypot(f[0], f[1]);
@@ -711,7 +714,7 @@ export class Cena {
   }
 
   _contar(dt) {
-    if (this.completou) { if ((this.festa -= dt) <= 0) this._zerar(); return; }        // depois do clarão, pode acender tudo de novo
+    if (this.completou) { if ((this.festa -= dt) <= 0) this._zerar(true); return; }        // depois do clarão, pode acender tudo de novo
     if (this.nome !== 'flor') return;
     const passo = VOLTA / 8;
     this.soma = Math.min(VOLTA, this.soma + this.dGiro);
@@ -725,7 +728,7 @@ export class Cena {
     for (let i = this.acesas; i < n; i++) { this.pet[i].faisca = 1; this.aoPetala(i); }
     this.acesas = n;
     this._avisar();
-    if (this.soma >= VOLTA - 1e-6) { this.completou = true; this.festa = 1.6; this._clarao(); this.aoCompletar(); }
+    if (this.soma >= VOLTA - 1e-6 || (!this.cheia && this.pet.every((p, i) => p.fica > 0 || i < n))) { this.completou = this.cheia = true; this.festa = 1.6; this._clarao(); this.aoCompletar(); }
   }
   _clarao() {
     if (this.reduzido || !this.pose) return;
@@ -745,12 +748,29 @@ export class Cena {
     if (Math.abs(p - this.ultimoP) > 1e-5) { this.ultimoP = p; this.aoGirar(p); }
   }
 
+  // a pintura vive enquanto a luz da pétala dela viver: apagou, os números voltam ao repouso a partir da mesma ponta
+  _recolherPintura(dt) {
+    const quer = this.numeros.quer;      // tocada antes de a pintura chegar: se ela vier logo, ainda se forma
+    if (quer && ((quer.t += dt) > ESPERA || this.nome !== 'flor')) this.numeros.quer = null;
+    else if (quer && this.numeros.mapas[quer.i]) { this.numeros.ir(quer.i, quer.x, quer.y); if (quer.i === SEGREDO) this.segredo = FICA + dt; }
+    const i = this.numeros.qual;
+    this.segredo = i === SEGREDO ? Math.max(0, (this.segredo || 0) - dt) : 0;
+    if (this.cheia && !this.completou && this.pet.every((p) => !(p.fica > 0))) this.cheia = false;
+    if (i < 0 || !this.agora || (i === SEGREDO ? this.segredo : this.pet[i].fica) > 0) return;
+    const p = i === SEGREDO ? { x: this.agora.cx, y: this.agora.cy } : this._ponta(i); this.numeros.ir(-1, p.x, p.y);
+  }
   _calor(dt) {
     const contato = this.nome === 'contato', u = volta(this.t), quieta = calma(u), baixo = contato ? this._petalaBaixo() : -1;
-    const seg = this.arr && this.arr.segura ? Math.min(1, (this.arr.dur - SEGURA) / 0.7) : 0;
+    const seg = this.arr && this.arr.segura ? Math.min(1, (this.arr.dur - SEGURA) / 0.7) : this.segredo > 0 ? 1 : 0;
+    this._sobMouse(quieta);
+    // ninguém tocou ainda: de tempos em tempos uma luz fraca dá a volta, e mostra que são oito
+    const chama = contato || this.jaTocou || this.reduzido || this.ocioso < CONVITE ? -1 : (this.ocioso - CONVITE) % 8;
     this.pet.forEach((p, i) => {
       let alvo = this._apagada();      // o vidro é o mesmo o caminho todo: quem ilumina é a luz que passa
-      if (i < this.acesas && !contato) alvo = Math.max(alvo, ACESA);
+      if ((i < this.acesas || p.fica > 0) && !contato) alvo = Math.max(alvo, ACESA);
+      p.fica = Math.max(0, p.fica - dt);
+      if (i === this.sob) alvo = Math.max(alvo, 0.6);
+      if (chama >= 0) { const x = janela(chama, i * 0.15, i * 0.15 + 0.9); alvo = Math.max(alvo, mix(alvo, 0.62, Math.sin(Math.PI * x) ** 2)); }
       if (contato) alvo = mix(alvo, i === baixo ? ACESA : 0.55, this.vfoco * this.P.k);
       if (!this.reduzido) alvo += quieta * (contato ? 0.025 * Math.sin(this.tempo * 1.4 + i * 1.9) : 0.022 * Math.sin(this.tempo * 1.25 + i * 2.4));
       if (seg > 0) alvo = mix(alvo, 0.96, seg);
@@ -760,6 +780,14 @@ export class Cena {
       p.calor = chega(p.calor, alvo, alvo > p.calor ? (p.toque > 0.8 ? 0.045 : 0.085) : 0.26, dt);
       p.faisca = Math.max(0, p.faisca - dt / 0.55);
     });
+  }
+
+  // com o mouse, a pétala sob ele amorna antes do clique. No dedo não há o que antecipar
+  _sobMouse(quieta) {
+    const c = this.cursor;
+    if (!c.mouse || c.alvo < 1 || this.arr || this.nome !== 'flor' || quieta < 0.9) { this.sob = -1; return; }
+    if (this.proxSob-- > 0) return;
+    this.proxSob = 5; this.sob = this.petalaEm(c.x, c.y);       // dez vezes por segundo bastam
   }
 
   /* ================= poeira ================= */
@@ -794,7 +822,7 @@ export class Cena {
   _soprar(dt) {
     if (!this.graos || !this.pose || !this.W) return;
     const { cx, cy, R } = this.pose, w = this.wy, wv = this.wx, W = this.W, H = this.H, m = 20;
-    const atr = Math.exp(-dt / 0.55);
+    const atr = Math.exp(-dt / 0.55), a = this.arr, chama = a && a.segura ? suave(Math.min(1, (a.dur - SEGURA) / 0.9)) : 0;
     for (const g of this.graos) {
       const px = g.x * W, py = g.y * H, dx = px - cx, dy = (py - cy) * 1.6, d = Math.hypot(dx, dy) + 1;
       // o giro empurra em círculo e um pouco para fora: espiral
@@ -802,6 +830,10 @@ export class Cena {
       g.vx = g.vx * atr + (-dy / d) * f + (dx / d) * Math.abs(f) * 0.35;
       g.vy = g.vy * atr + (dx / d) * f * 0.65 + (dy / d) * Math.abs(f) * 0.2;
       if (wv) g.vy += wv * 0.0030 * R * (0.4 + g.z) * Math.exp(-Math.pow(d / (R * 1.7), 2)) * dt * 3;   // giro vertical arrasta para cima ou para baixo
+      if (chama) {                                // flor segurada: a poeira vem girando até ela, e a onda de soltar a espalha
+        const ex = px - cx, ey = py - cy, l = Math.hypot(ex, ey) + 1, k = 430 * chama * (0.5 + g.z * 0.7) * Math.exp(-Math.pow(l / (R * 2.6), 2)) * dt * janela(l, R * 0.25, R * 0.9);
+        g.vx += (-ex - ey * 0.55) / l * k; g.vy += (-ey + ex * 0.55) / l * k;
+      }
       for (const o of this.pulsos) {              // a frente da onda empurra
         const ox = px - o.x, oy = py - o.y, l = Math.hypot(ox, oy) + 1, e = (l - this._raio(o)) / 42;
         if (e < 1.6 && e > -1.6) { const f2 = o.f * (1 - o.t) * 1500 * (0.5 + g.z) * Math.exp(-e * e) * dt; g.vx += ox / l * f2; g.vy += oy / l * f2; }
@@ -858,7 +890,7 @@ export class Cena {
     return { flor, ct };
   }
   _poses(ja, dt = PASSO) {
-    const a = this._alvosPose();
+    const a = this._alvosPose(); this.casaF = { ...a.flor };      // onde a flor vai ficar, sem o caminho até lá
     if (ja || !this.pf) { this.pf = a.flor; this.pc = a.ct; }
     else for (const n of ['cx', 'cy', 'R']) {
       this.pf[n] = chega(this.pf[n], a.flor[n], 0.09, dt); this.pc[n] = chega(this.pc[n], a.ct[n], 0.09, dt);
@@ -964,7 +996,7 @@ export class Cena {
     const gl = this.gl, P = this.P, q = this.q, D = this.D, c = this.cursor, g = (q.lado || 0) * GRAU;
     gl.uniform2f(u.uTela, this.W, this.HC); gl.uniform3f(u.uPose, q.cx, q.cy, q.R); gl.uniform1f(u.uD, D);
     gl.uniformMatrix3fv(u.uPl, false, this.uni.eixos); gl.uniform1iv(u.uOrdem, this.uni.ordem);
-    gl.uniform1f(u.uSep, q.sep || 0); gl.uniform1f(u.uMeia, mix(G.FINO, G.GROSSO, P.volume)); gl.uniform1f(u.uFolga, 0.004 + px * 1.5);
+    gl.uniform1f(u.uSep, q.sep || 0); gl.uniform1f(u.uMeia, q.meia); gl.uniform1f(u.uFolga, 0.004 + px * 1.5);
     gl.uniform1f(u.uPx, px); gl.uniform1f(u.uFio, 0.62 * Math.sqrt(Math.max(1, this.E.zoom)) / q.R); gl.uniform4fv(u.uVarre, this.reduzido ? [1, 0, 9, 0] : this.E.varre); gl.uniform1f(u.uT, this.reduzido ? 2 : this.tempo);
     gl.uniform1f(u.uLuz, P.luz); gl.uniform2f(u.uGira, Math.cos(g), Math.sin(g));
     const n = this.nasc; gl.uniform3fv(u.uTinta, TINTA); gl.uniform3f(u.uSolido, n ? mix(-0.13, 1.02, n.vidro) : 9, 0.12, n ? n.relevo : 1);      // a peça opaca, até virar vidro
@@ -1047,10 +1079,11 @@ export class Cena {
     if (this.mudou) { this.mudou = false; this._medir(false); }
     if (this.reduzido && !this.manual && !this._precisa()) return;
     this._atualizarUniformes(a);
-    const P = this.P, cron = this._cronometro();
-    if (this.vidroPronto && P.enche > 0) { this._desenharFundo(); this._desenharFlor(); this._desenharBrilho(); this._desenharFinal(); }
+    const P = this.P, cron = this._cronometro(); let numeros = 0;
+    if (this.vidroPronto && P.enche > 0) { this._desenharFundo(); this._desenharFlor(); this._desenharBrilho(); numeros = this._forcaNumeros(); if (numeros) this._celulas(); this._desenharFinal(); }
     else this._desenharAbertura(a);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR);       // soma sem estourar
+    if (numeros) this._desenharNumeros(numeros);
     if (this.vidroPronto && P.poeira > 0 && this.graos.length) this._desenharPoeira();
     if (this.gota) this._desenharGota(this.gota);
     for (const g of this.pingos) this._desenharGota(g);
@@ -1076,6 +1109,7 @@ export class Cena {
     const d = this.cauda, a = this.arr;
     if (a) { d.bx = a.x; d.by = a.y; }
     gl.uniform4f(u.uDedo, d.x, d.y, d.bx || d.x, d.by || d.y); gl.uniform1f(u.uDedoF, this.reduzido ? 0 : d.f);
+    const x = volta(this.t); this.obra = mix(this.obra || 0, this.numeros.qual >= 0 && Math.min(x, 2 - x) < 0.2 ? 1 : 0, 0.04); gl.uniform1f(u.uObra, this.obra);
     gl.uniform1f(u.uHalo, P.enche * P.fundo * mix(1, 0.6, P.k) * (1 - janela(q.sep, 0, 0.2)));      // afastadas, o meio é ar
     // textura maior que a tela: cada amostra cobre um quarto do pixel; igual ou menor: quase não toca
     gl.uniform1f(u.uAmostra, this.usada > 1.02 ? lim(this.usada * 0.25, 0.12, 0.5) : 0);
@@ -1089,6 +1123,21 @@ export class Cena {
     return { y, h, x0: (W - w) / 2, x1: (W + w) / 2 };
   }
 
+  // os números ficam atrás da flor e só existem na tela dela. Zero: nem se desenha
+  _forcaNumeros() {
+    const x = volta(this.t), k = (1 - lim((Math.min(x, 2 - x) - 0.03) / 0.22, 0, 1)) * this.P.fundo * lim((this.P.enche - 0.85) / 0.15, 0, 1);
+    this.nasceu = lim((this.nasceu || 0) + (k > 0.5 ? 0.012 : 0), 0, 1);
+    return k * this.nasceu < 0.01 || this.nome === 'carregando' ? 0 : k * this.nasceu * 0.48;
+  }
+  _celulas() {
+    const c = this.casaF; this.numeros.medir(this.W, this.H, c.cx, c.cy, c.R);
+    const u = this._usar('celulas'); this.gl.bindVertexArray(this.vazio);
+    this.numeros.celulas(u, { HC: this.HC, dpr: this.dpr, tempo: this.tempo, pulsos: this.uni.pulsoB, reduzido: this.reduzido });
+  }
+  _desenharNumeros(forca) {
+    const u = this._usar('numeros'); this.gl.bindVertexArray(this.vazio); this._tex(1, this.tex.flor, u.uFlor);
+    this.numeros.desenhar(u, { W: this.W, HC: this.HC, dpr: this.dpr, forca, usado: this.usado, flor: this.pf });
+  }
   _desenharPoeira() {
     const gl = this.gl, u = this._usar('poeira'), n = this.graos.length, d = this.dadosP, q = this.q, t = this.tilt;
     const f = this._faixa();
@@ -1129,7 +1178,7 @@ export class Cena {
   // movimento reduzido: só redesenha quando algo mudou de verdade
   _precisa() {
     const c = this.cursor, P = this.P, f = this._foto();
-    const s = [this.W, this.H, this.dpr, this.vidroPronto, this.veu, this.vfoco, ...f.o, f.cx, f.cy, f.R, c.fx * c.forca, c.fy * c.forca, P.k, P.enche, this.t]
+    const s = [this.W, this.H, this.dpr, this.vidroPronto, this.veu, this.vfoco, ...f.o, f.cx, f.cy, f.R, c.fx * c.forca, c.fy * c.forca, P.k, P.enche, this.t, this.numeros.qual, this.nasceu || 0, this.obra || 0]
       .concat(this.pet.map((p) => p.calor)).map((x) => (+x).toFixed(3)).join();
     if (s === this.assinatura) return false;
     this.assinatura = s; return true;
@@ -1194,6 +1243,7 @@ export class Cena {
         const f = this.agora || this._foto();
         this.aoSegurar(false); this.pulso(f.cx, f.cy, 1.3); this.pet.forEach((p) => { p.faisca = 1; });
         for (let i = 0; i < 12; i++) this._soltarFaisca(i % 8, 130);
+        if (this.nome === 'flor' && this.numeros.ir(SEGREDO, f.cx, f.cy)) this.segredo = FICA;      // é soltar que revela a pintura exclusiva: ela nasce do meio enquanto as pétalas abrem
       }
       if (e.type === 'pointerup' && a.longe < (a.tipo === 'mouse' ? 6 : 10) && !a.segura && performance.now() - a.t < 450 && this._viva()) {
         const b = this.toqueAntes, agora = performance.now(), dois = b && agora - b.t < 330 && Math.hypot(e.clientX - b.x, e.clientY - b.y) < 44;
@@ -1244,7 +1294,7 @@ export class Cena {
     const c = this.cursor;
     if (e.pointerType !== 'mouse' && !this.arr && e.type === 'pointermove') return;
     if (c.forca < 0.02) { c.fx = e.clientX; c.fy = e.clientY; }
-    c.x = e.clientX; c.y = e.clientY; c.alvo = 1;
+    c.x = e.clientX; c.y = e.clientY; c.alvo = 1; c.mouse = e.pointerType === 'mouse';
   }
   _cursorCss() { this.canvas.style.cursor = this.nome === 'carregando' ? 'default' : this.arr ? 'grabbing' : 'grab'; }
 }

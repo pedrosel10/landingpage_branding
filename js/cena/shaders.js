@@ -139,7 +139,7 @@ uniform vec3 uFaixa;         // nome: centro y, meia altura, força
 uniform vec2 uFaixaX;        // nome: esquerda, direita
 uniform vec2 uLinha;         // do meio do nome até o botão: ali só passa texto pequeno
 uniform vec2 uNome;          // força da proteção da linha de apoio; 1 se o texto é o nome, com degradê
-uniform float uHalo;
+uniform float uHalo, uObra;
 uniform vec4 uPulso[4];      // ondas: x, y, raio (px css), força
 uniform float uEst;          // largura da estria
 uniform vec4 uDedo;          // cauda e ponta do rastro
@@ -173,7 +173,7 @@ void main(){
     clarao+=o.w*(d<0.?exp(d*1.1)*smoothstep(-5.,-1.5,d):exp(-d*d*1.6));      // atrás da frente a luz demora mais a sumir
   }
   vec2 pd=px+dob;
-  vec3 c=texture(uFundo,vUv+vec2(dob.x,-dob.y)/uTela).rgb;
+  vec3 c=texture(uFundo,vUv+vec2(dob.x,-dob.y)/uTela).rgb*(1.-.62*uObra);      // com pintura na tela, as estrias baixam a luz
   if(clarao+crista>.002||uDedoF>.004){
     float u=fract((pd.x-uTela.x*.5)/uEst), perfil=smoothstep(-.04,.60,u)*(1.-.70*smoothstep(.66,1.,u));
     c+=vec3(.701,.103,.0893)*clarao*.105*perfil+vec3(.873,.375,.250)*crista*(.035+.52*perfil);

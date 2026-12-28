@@ -8,8 +8,8 @@
 @font-face{font-family:"Inter Tight Reserva";src:local("Arial"),local("ArialMT"),local("Liberation Sans"),local("Roboto");size-adjust:96.7%;ascent-override:100.2%;descent-override:24.9%;line-gap-override:0%}
 
 :root{
-  --noite:#0B0504;--brasa:#160A08;--marrom:#2A1512;--vinho:#7A2E33;--vinho-vivo:#A8353B;
-  --rosa:#D95B55;--pessego:#F0A488;--creme:#FAE3CE;
+  --noite:#0B0504;--brasa:#160A08;--vinho:#7A2E33;
+  --pessego:#F0A488;--creme:#FAE3CE;
   --tinta:#F1ECE4;--tinta-2:#C4B8AF;--tinta-escura:#1B0E0C;
   --entra:cubic-bezier(.16,1,.3,1);--desliza:cubic-bezier(.65,0,.35,1);--toque:cubic-bezier(.2,.7,.2,1);
 
@@ -90,11 +90,10 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 
 .linha{position:relative;z-index:1;display:grid;justify-items:center;align-items:center;width:100%;margin:var(--v1) 0 var(--v2);font-size:var(--linha);line-height:1.2;letter-spacing:-.015em;text-align:center}
 .linha>*{grid-area:1/1}
-.linha-texto{position:relative;color:var(--tinta-2);transition:opacity .3s}
-.so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.aviso{color:var(--pessego);opacity:0;transform:translateY(.5em);transition:opacity .2s,transform .3s var(--toque)}
-.avisando .linha-texto{opacity:0}
-.avisando .aviso{opacity:1;transform:none;transition:opacity .3s .1s,transform .5s .1s var(--entra)}
+.linha-texto{position:relative;color:var(--tinta-2);transition:opacity .45s .2s}
+.aviso{color:var(--pessego);white-space:nowrap;opacity:0;transform:translateY(.5em);transition:opacity .2s,transform .3s var(--toque)}
+.avisando .linha-texto{opacity:0;transition:opacity .18s}
+.avisando .aviso{opacity:1;transform:none;transition:opacity .3s .17s,transform .5s .17s var(--entra)}
 
 /* ---------- o botão. O <a> fica parado e é a área clicável; .agua ondula e .capsula se inclina.
    --a: 0 é o disco no centro, 1 a cápsula inteira. --luz: o entorno */
