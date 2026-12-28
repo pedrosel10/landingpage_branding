@@ -99,8 +99,8 @@ export class Som {
 
   #montar() {
     if (this.#ctx) return;
-    // 'ambient': respeita a chave de silêncio do iPhone e não corta a música que a pessoa já ouvia
-    try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* sem suporte */ }
+    // 'playback': toca mesmo com a chave de silêncio do iPhone, como os vídeos do Instagram. Em troca, pode pausar a música que a pessoa ouvia
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* sem suporte */ }
     try { this.#ctx = this.#dado ?? new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); } catch { return; }
     const c = this.#ctx, g = this.#g;
     const ganho = (v, para) => { const n = c.createGain(); n.gain.value = v; n.connect(para); return n; };
@@ -154,6 +154,10 @@ export class Som {
   }
 
   /* ---------- ligar, desligar, dormir ---------- */
+  // dentro de um gesto, antes de tudo estar pronto: o iPhone só libera o áudio ali, então o toque não pode se perder
+  destravar() { if (!this.#dado && this.#ctx && this.#ctx.state !== 'running') this.#ctx.resume().catch(() => {}); }
+  get estado() { return { ctx: this.#ctx?.state ?? 'nenhum', sessao: navigator.audioSession?.type ?? 'sem', ligado: this.ligado, bancos: Object.keys(this.#som).length }; }
+
   ligar() {
     if (this.ligado) return;
     this.#montar();

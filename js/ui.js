@@ -748,7 +748,7 @@ function primeiroGesto(e) {
   if (e.type === 'click' && !e.detail) return;                    // teclado e leitor de tela não ligam som sem querer
   if (e.target.closest?.('#botao,#som')) return;
   mexeuNoSom = true;
-  if (somPronto) ligarSom(); else querSom = true;                 // montar o áudio agora travaria o gesto
+  if (somPronto) ligarSom(); else { querSom = true; som.destravar?.(); }   // montar o áudio agora travaria o gesto; liberar, não
 }
 let somPronto = false, querSom = false;
 function ligarSom() {
@@ -922,5 +922,5 @@ function comecar(t) {
   pintar(t);
 }
 // também avisa ao script do <head> que a página assumiu o comando
-window.__ui = { jornada, medida, ATO, get fase() { return fase; }, get t() { return jornada.t; }, get s() { return ida?.s; }, get r() { return ida?.r; }, voltarDaIda };
+window.__ui = { jornada, medida, ATO, get som() { return som.estado; }, get fase() { return fase; }, get t() { return jornada.t; }, get s() { return ida?.s; }, get r() { return ida?.r; }, voltarDaIda };
 carregar().then(() => setTimeout(prepararSom, 900));
